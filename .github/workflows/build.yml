@@ -82,7 +82,7 @@ jobs:
           name: experimental-vpn-aar
           path: app/libs
       - name: Build isolated experimental APK
-        run: ./gradlew --no-daemon -PexperimentalVpn=true assembleDebug
+        run: ./gradlew --no-daemon -PexperimentalVpn=true testDebugUnitTest assembleDebug
       - name: Verify native library and package
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk

@@ -25,7 +25,7 @@ internal fun BenchmarkScreen(onExport:()->Unit,modifier:Modifier=Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text("Benchmark",style=MaterialTheme.typography.headlineSmall)
         Text("Direct Wi-Fi, mobile data, and both in parallel. This deliberately bypasses the merge engine; stop all VPNs first.")
-        Text("Cloudflare HTTPS · 4 streams per network · 2 s warm-up + 10 s measured per direction. May transfer several GB; max 4.8 GB of test payload across a full run.",color=p.muted)
+        Text("Cloudflare HTTPS · 4 streams per network · 2 s warm-up + 10 s measured per direction. May transfer several GB; max 9.6 GB of test payload across a full run.",color=p.muted)
         Text("Cloudflare receives your ordinary connection IPs and synthetic test data. No VPN credentials or visited sites are sent.",color=p.muted)
         if(phase!=Engine.Phase.OFF) Text("Stop merging before testing.",color=p.warn)
         Button(enabled=!running && phase==Engine.Phase.OFF,onClick={Benchmark.start(context)}) {Text("Run direct benchmark")}
@@ -38,6 +38,7 @@ internal fun BenchmarkScreen(onExport:()->Unit,modifier:Modifier=Modifier) {
                     Text("$label: %.1f Mbps".format(r.mbps)+(if(r.complete) "" else " · limited / incomplete"))
                     for(l in r.links) {
                         Text("  ${l.name}: %.1f Mbps · errors ${l.errors} · cap ${l.capHits}".format(r.rate(l)),color=p.muted)
+                        if(l.errors>0) Text("  "+l.errorKinds.entries.joinToString { "${it.key}: ${it.value}" }+" · retries ${l.retryAttempts} · stopped workers ${l.workersStoppedEarly}",color=p.warn)
                         val sorted=l.loadedMs.sorted()
                         Text("  Loaded HTTPS: "+(if(sorted.isEmpty()) "unavailable" else "${sorted[sorted.size/2].toInt()} ms · ${sorted.size} samples"),color=p.muted)
                     }

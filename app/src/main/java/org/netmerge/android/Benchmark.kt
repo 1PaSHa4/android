@@ -32,7 +32,7 @@ internal object Benchmark {
     private const val UP = 5_000_000
     private const val WARMUP_MS = 2000L
     private const val MEASURE_SECONDS = 10
-    private const val MAX_REQUESTS_PER_STREAM = 20
+    private const val MAX_REQUESTS_PER_STREAM = 40
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val cancelled = AtomicBoolean(false)
@@ -44,7 +44,7 @@ internal object Benchmark {
     private val _results = MutableStateFlow<List<GroupResult>>(emptyList())
     val results = _results.asStateFlow()
 
-    data class LinkResult(val name: String, val bins: List<Long>, val requests: Int, val successful: Int, val errors: Int, val capHits: Int, val loadedMs: List<Double>) {
+    data class LinkResult(val name: String, val bins: List<Long>, val requests: Int, val successful: Int, val errors: Int, val capHits: Int, val loadedMs: List<Double>, val errorKinds: Map<String,Int>, val retryAttempts: Int, val workersStoppedEarly: Int, val probeErrors: Int) {
         val bytes get() = bins.sum()
     }
     data class PhaseResult(val elapsedMs: Long, val links: List<LinkResult>) {
@@ -148,7 +148,7 @@ internal object Benchmark {
     private inline fun <T> request(network:Network,path:String,body:(HttpURLConnection)->T):T {
         val c=connection(network,path)
         try { checkActive();return body(c) }
-        finally { connections.remove(c);c.disconnect() }
+        finally { connections.remove(c);runCatching { c.disconnect() } }
     }
 
     private fun medianProbe(network:Network):Double? {
@@ -178,16 +178,30 @@ internal object Benchmark {
         val successful=AtomicInteger()
         val errors=AtomicInteger()
         val capHits=AtomicInteger()
+        val retries=AtomicInteger()
+        val stopped=AtomicInteger()
+        val probeErrors=AtomicInteger()
+        val errorKinds=ConcurrentHashMap<String,AtomicInteger>()
+        fun record(e:Exception) {
+            errors.incrementAndGet()
+            errorKinds.computeIfAbsent(BenchmarkRetry.kind(e)){AtomicInteger()}.incrementAndGet()
+        }
         val loaded=Collections.synchronizedList(mutableListOf<Double>())
         fun count(w:Window,bytes:Long) {
             val i=w.index(SystemClock.elapsedRealtime())
             if(i>=0) bins.addAndGet(i,bytes)
         }
-        fun result()=LinkResult(name,List(MEASURE_SECONDS){bins.get(it)},requests.get(),successful.get(),errors.get(),capHits.get(),loaded.toList())
+        fun result()=LinkResult(name,List(MEASURE_SECONDS){bins.get(it)},requests.get(),successful.get(),errors.get(),capHits.get(),loaded.toList(),errorKinds.mapValues{it.value.get()},retries.get(),stopped.get(),probeErrors.get())
+    }
+
+    private fun requireSuccess(c:HttpURLConnection) {
+        val code=c.responseCode
+        if(code !in 200..299) throw BenchmarkRetry.HttpFailure(code,c.getHeaderField("Retry-After")!=null)
     }
 
     private fun worker(network:Network,upload:Boolean,payload:ByteArray,w:Window,a:Acc) {
         var launched=0
+        var consecutiveFailures=0
         while(w.open() && launched<MAX_REQUESTS_PER_STREAM) {
             checkActive()
             val requestStarted=SystemClock.elapsedRealtime()
@@ -208,7 +222,7 @@ internal object Benchmark {
                             }
                             if(off!=payload.size) return@request
                         }
-                        if(c.responseCode !in 200..299) error("HTTP failure")
+                        requireSuccess(c)
                         a.successful.incrementAndGet()
                         // Conservative application goodput: only acknowledge fully
                         // completed requests started inside the measurement window.
@@ -216,7 +230,7 @@ internal object Benchmark {
                     }
                 } else {
                     request(network,"/__down?bytes=$DOWN") { c ->
-                        if(c.responseCode !in 200..299) error("HTTP failure")
+                        requireSuccess(c)
                         c.inputStream.use { input ->
                             val buffer=ByteArray(65536)
                             var received=0L
@@ -228,12 +242,24 @@ internal object Benchmark {
                                 a.count(w,n.toLong())
                             }
                             if(received==DOWN.toLong()) a.successful.incrementAndGet()
-                            else if(w.open()) error("Short download")
+                            else if(w.open()) throw BenchmarkRetry.ShortRead()
                         }
                     }
                 }
+                consecutiveFailures=0
             } catch(e:CancellationException){throw e}
-              catch(_:Exception){if(w.open()) {a.errors.incrementAndGet();return}}
+              catch(e:Exception){
+                checkActive()
+                if(!w.open()) break
+                a.record(e)
+                consecutiveFailures++
+                val backoff=BenchmarkRetry.delayMs(e,consecutiveFailures)
+                if(backoff==null) {a.stopped.incrementAndGet();return}
+                if(SystemClock.elapsedRealtime()+backoff>=w.end) break
+                Thread.sleep(backoff)
+                checkActive()
+                if(w.open()) a.retries.incrementAndGet()
+              }
         }
         if(launched>=MAX_REQUESTS_PER_STREAM && w.open()) a.capHits.incrementAndGet()
     }
@@ -244,11 +270,12 @@ internal object Benchmark {
             val start=SystemClock.elapsedRealtime()
             try {
                 request(network,"/__down?bytes=0") { c ->
-                    if(c.responseCode in 200..299 && start>=w.measureStart && w.open())
+                    requireSuccess(c)
+                    if(start>=w.measureStart && w.open())
                         a.loaded.add((SystemClock.elapsedRealtime()-start).toDouble())
                 }
             } catch(e:CancellationException){throw e}
-              catch(_:Exception){}
+              catch(_:Exception){if(w.open()) a.probeErrors.incrementAndGet()}
             if(w.open()) Thread.sleep(500)
         }
     }
@@ -278,9 +305,11 @@ internal object Benchmark {
             .put("aggregateMbps",p.mbps).put("intervalsMbps",JSONArray(p.intervalsMbps)).put("links",JSONArray(p.links.map { l ->
                 JSONObject().put("network",l.name).put("bytes",l.bytes).put("requests",l.requests)
                     .put("successful",l.successful).put("errors",l.errors).put("capHits",l.capHits)
+                    .put("errorKinds",JSONObject(l.errorKinds)).put("retryAttempts",l.retryAttempts)
+                    .put("workersStoppedEarly",l.workersStoppedEarly).put("probeErrors",l.probeErrors)
                     .put("bytesPerSecondWindow",JSONArray(l.bins)).put("loadedHttpsMs",JSONArray(l.loadedMs)).put("mbps",p.rate(l))
             }))
-        return JSONObject().put("schema",2).put("appVersion",BuildConfig.VERSION_NAME)
+        return JSONObject().put("schema",3).put("appVersion",BuildConfig.VERSION_NAME)
             .put("kind","direct-bound-network-baseline").put("server","speed.cloudflare.com")
             .put("streamsPerNetwork",STREAMS).put("downloadBytesPerRequest",DOWN).put("uploadBytesPerRequest",UP)
             .put("warmupMs",WARMUP_MS).put("measureMs",MEASURE_SECONDS*1000L).put("requestCapPerStream",MAX_REQUESTS_PER_STREAM)

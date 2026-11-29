@@ -16,8 +16,8 @@ android {
         applicationId = "org.netmerge.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = if (experimentalVpn) 6 else 1
-        versionName = if (experimentalVpn) "0.1.5-vpn-alpha" else "0.1.0"
+        versionCode = if (experimentalVpn) 7 else 1
+        versionName = if (experimentalVpn) "0.1.6-vpn-alpha" else "0.1.0"
         buildConfigField("boolean", "EXPERIMENTAL_VPN", experimentalVpn.toString())
         manifestPlaceholders["appLabel"] = if (experimentalVpn) "net-merge VPN (alpha)" else "@string/app_name"
         if (experimentalVpn) {
@@ -71,6 +71,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Built by scripts/build-go.sh (gomobile bind of golib/netmerge).
     implementation(files(if (experimentalVpn) "libs/vpnmobile.aar" else "libs/netmerge.aar"))
 
