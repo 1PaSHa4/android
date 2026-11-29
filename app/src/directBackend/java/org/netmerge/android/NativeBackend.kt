@@ -12,5 +12,6 @@ internal object NativeBackend {
     fun setNetworks(json: String) = netmerge.Netmerge.setNetworks(json)
     fun stats(): String = netmerge.Netmerge.stats()
     fun setAutoWeights(on: Boolean) = netmerge.Netmerge.setAutoWeights(on)
+    fun setBalancePolicy(policy: Engine.BalancePolicy) = setAutoWeights(policy != Engine.BalancePolicy.EVEN)
     fun validate(link: String, endpoint: String): Boolean = false
 }

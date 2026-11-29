@@ -32,6 +32,11 @@ data class Stats(
     val udpErrors: Long = 0,
     val probeMS: Double = 0.0,
     val probeMS6: Double = 0.0,
+    val adaptiveRx: Double = 0.0,
+    val adaptiveRx6: Double = 0.0,
+    val adaptiveTx: Double = 0.0,
+    val adaptiveTx6: Double = 0.0,
+    val explorationPicks: Long = 0,
 ) {
     val displayName: String get() = name.substringBefore(" [")
 
@@ -58,6 +63,7 @@ data class Stats(
                     o.optDouble("peak",0.0),o.optDouble("peak6",0.0),o.optDouble("peakUp",0.0),o.optDouble("peakUp6",0.0),o.optBoolean("uploading"),
                     o.optLong("tcpAttempts"),o.optLong("tcpOpened"),o.optLong("tcpErrors"),o.optLong("tcpRetryable"),
                     o.optLong("udpAttempts"),o.optLong("udpOpened"),o.optLong("udpErrors"),o.optDouble("probeMS",0.0),o.optDouble("probeMS6",0.0),
+                    o.optDouble("adaptiveRx",0.0),o.optDouble("adaptiveRx6",0.0),o.optDouble("adaptiveTx",0.0),o.optDouble("adaptiveTx6",0.0),o.optLong("explorationPicks"),
                 )
             }
         }

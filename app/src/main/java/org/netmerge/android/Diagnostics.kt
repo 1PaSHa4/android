@@ -18,6 +18,7 @@ internal object Diagnostics {
     private var started = SystemClock.elapsedRealtime()
     private var sessionMode = Engine.Mode.MERGE_VPN.name
     private var dropped = 0
+    private var sessionPolicy = "legacy"
     private val aliases = mutableMapOf<String,Int>()
 
     fun begin(mode: Engine.Mode, even: Boolean) {
@@ -27,6 +28,7 @@ internal object Diagnostics {
         _latest.value = emptyList()
         started = SystemClock.elapsedRealtime()
         sessionMode = mode.name
+        sessionPolicy = Engine.balancePolicy.value.wire
         event("start", even)
     }
 
@@ -59,6 +61,8 @@ internal object Diagnostics {
                 .put("activeTCP",s.active).put("linkCooldownFailures",s.failed)
                 .put("tcpAttempts",s.tcpAttempts).put("tcpOpened",s.tcpOpened).put("tcpErrors",s.tcpErrors)
                 .put("tcpRetryableErrors",s.tcpRetryable)
+                .put("tcpUnresolvedAtSnapshot",maxOf(0L,s.tcpAttempts-s.tcpOpened-s.tcpErrors))
+                .put("adaptiveRx4",s.adaptiveRx).put("adaptiveRx6",s.adaptiveRx6).put("adaptiveTx4",s.adaptiveTx).put("adaptiveTx6",s.adaptiveTx6).put("explorationPicks",s.explorationPicks)
                 .put("udpAttempts",s.udpAttempts).put("udpOpened",s.udpOpened).put("udpErrors",s.udpErrors)
                 .put("weight4",s.weight).put("weight6",s.weight6).put("initialWeight",s.baseWeight)
                 .put("peakBytesPerSecond4",s.peak).put("peakBytesPerSecond6",s.peak6)
@@ -71,6 +75,6 @@ internal object Diagnostics {
     }
 
     fun report(): String = JSONObject()
-        .put("schema",1).put("appVersion",BuildConfig.VERSION_NAME).put("mode",sessionMode)
+        .put("schema",2).put("balancePolicy",sessionPolicy).put("appVersion",BuildConfig.VERSION_NAME).put("mode",sessionMode)
         .put("droppedRecords",dropped).put("records",JSONArray(rows.toList())).toString(2)
 }

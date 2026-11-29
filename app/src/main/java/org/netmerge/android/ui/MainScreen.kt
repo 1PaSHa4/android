@@ -72,6 +72,8 @@ fun MainScreen(
     onOpenVpnSettings: (() -> Unit)? = null,
     onOpenExclusions: (() -> Unit)? = null,
     onOpenDiagnostics: (() -> Unit)? = null,
+    balancePolicy: Engine.BalancePolicy = Engine.BalancePolicy.LEGACY,
+    onBalancePolicy: (Engine.BalancePolicy) -> Unit = {},
     mode: Engine.Mode = Engine.Mode.MERGE_ONLY,
     onMode: (Engine.Mode) -> Unit = {},
 ) {
@@ -128,7 +130,15 @@ fun MainScreen(
                 IntroCard()
             }
             Spacer(Modifier.height(14.dp))
-            SettingsCard(evenSplit, onEvenSplit)
+            if (BuildConfig.EXPERIMENTAL_VPN) {
+                Card {
+                    Text("Balancing policy", fontWeight=FontWeight.SemiBold)
+                    for (policy in Engine.BalancePolicy.entries) {
+                        FilterChip(selected=policy==balancePolicy,enabled=phase==Engine.Phase.OFF,onClick={onBalancePolicy(policy)},label={Text(policy.title)})
+                    }
+                    Text("Stop merging to change policy. Adaptive v2 uses bounded weights, latency and periodic exploration.",color=p.muted,fontSize=13.sp)
+                }
+            } else SettingsCard(evenSplit, onEvenSplit)
             Spacer(Modifier.height(18.dp))
             Text(
                 "Android port of net-merge by Rohit Mahto · MIT",

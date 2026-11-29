@@ -25,11 +25,11 @@ internal fun DiagnosticsScreen(onExport: () -> Unit, modifier: Modifier = Modifi
     val count by Diagnostics.count.collectAsState()
     val stats by Diagnostics.latest.collectAsState()
     val phase by Engine.phase.collectAsState()
-    val even by Engine.evenSplit.collectAsState()
+    val policy by Engine.balancePolicy.collectAsState()
     val p = LocalPalette.current
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Diagnostics",style = MaterialTheme.typography.headlineSmall)
-        Text("Last session · "+phase.name+" · "+if(even) "Even weights" else "Auto weights")
+        Text("Current selection · "+phase.name+" · "+policy.title)
         Text("$count / 300 records. Local only; cleared on next start or process death.",color=p.muted)
         Button(enabled = count > 0,onClick=onExport) { Text("Export diagnostic JSON") }
         Text("No destinations, IP addresses, VPN keys or traffic contents are included.",color=p.muted)
@@ -41,6 +41,7 @@ internal fun DiagnosticsScreen(onExport: () -> Unit, modifier: Modifier = Modifi
                 Text("Received ${Stats.size(s.bytesIn.toDouble())} · Sent ${Stats.size(s.bytesOut.toDouble())}")
                 Text("TCP opened/attempted: ${s.tcpOpened}/${s.tcpAttempts} · errors: ${s.tcpErrors}")
                 Text("Retry-eligible errors: ${s.tcpRetryable}")
+                Text("Unresolved at snapshot: ${maxOf(0L,s.tcpAttempts-s.tcpOpened-s.tcpErrors)} · exploration: ${s.explorationPicks}")
                 Text("UDP sockets: ${s.udpOpened}/${s.udpAttempts} · errors: ${s.udpErrors}")
                 Text("Weight IPv4/IPv6: %.2f / %.2f · initial %.2f".format(s.weight,s.weight6,s.baseWeight))
                 Text("TCP connect probe: "+(if(s.probeMS>0) "%.1f ms".format(s.probeMS) else "n/a")+" / "+(if(s.probeMS6>0) "%.1f ms".format(s.probeMS6) else "n/a"))

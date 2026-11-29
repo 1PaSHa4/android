@@ -36,6 +36,9 @@ object Engine {
     private val _history = MutableStateFlow<Map<String, List<Float>>>(emptyMap())
     val history: StateFlow<Map<String, List<Float>>> = _history.asStateFlow()
 
+    enum class BalancePolicy(val wire: String, val title: String) { LEGACY("legacy","Auto (legacy)"), EVEN("even","Even"), ADAPTIVE("adaptive","Adaptive v2") }
+    private val _balancePolicy = MutableStateFlow(BalancePolicy.LEGACY)
+    val balancePolicy = _balancePolicy.asStateFlow()
     private val _evenSplit = MutableStateFlow(false)
     val evenSplit: StateFlow<Boolean> = _evenSplit.asStateFlow()
 
@@ -77,18 +80,25 @@ object Engine {
     fun loadSettings(ctx: Context) {
         _mode.value = if (!BuildConfig.EXPERIMENTAL_VPN) Mode.MERGE_ONLY else
             if (prefs(ctx).getString("mode", null) == Mode.MERGE_ONLY.name) Mode.MERGE_ONLY else Mode.MERGE_VPN
-        _evenSplit.value = prefs(ctx).getBoolean("even_split", false)
+        val legacyEven = prefs(ctx).getBoolean("even_split",false)
+        val stored = prefs(ctx).getString("balance_policy",null)
+        _balancePolicy.value = if (BuildConfig.EXPERIMENTAL_VPN) BalancePolicy.entries.find { it.wire == stored } ?: if (legacyEven) BalancePolicy.EVEN else BalancePolicy.ADAPTIVE else if (legacyEven) BalancePolicy.EVEN else BalancePolicy.LEGACY
+        _evenSplit.value = _balancePolicy.value == BalancePolicy.EVEN
         applySettings()
     }
 
-    fun setEvenSplit(ctx: Context, on: Boolean) {
-        prefs(ctx).edit().putBoolean("even_split", on).apply()
-        _evenSplit.value = on
-        if (BuildConfig.EXPERIMENTAL_VPN && _phase.value != Phase.OFF) Diagnostics.event("weightModeChanged",on)
+    fun setEvenSplit(ctx: Context, on: Boolean) = setBalancePolicy(ctx,if(on) BalancePolicy.EVEN else BalancePolicy.LEGACY)
+
+    fun setBalancePolicy(ctx: Context, policy: BalancePolicy) {
+        if (BuildConfig.EXPERIMENTAL_VPN && _phase.value != Phase.OFF) return
+        if (!BuildConfig.EXPERIMENTAL_VPN && policy == BalancePolicy.ADAPTIVE) return
+        if (!prefs(ctx).edit().putString("balance_policy",policy.wire).putBoolean("even_split",policy == BalancePolicy.EVEN).commit()) return
+        _balancePolicy.value = policy
+        _evenSplit.value = policy == BalancePolicy.EVEN
         applySettings()
     }
 
     private fun applySettings() {
-        runCatching { NativeBackend.setAutoWeights(!_evenSplit.value) }
+        runCatching { NativeBackend.setBalancePolicy(_balancePolicy.value) }
     }
 }

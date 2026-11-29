@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
                 val stats by Engine.stats.collectAsState()
                 val history by Engine.history.collectAsState()
                 val even by Engine.evenSplit.collectAsState()
+                val policy by Engine.balancePolicy.collectAsState()
                 val error by Engine.error.collectAsState()
                 val mode by Engine.mode.collectAsState()
                 var settings by remember { mutableStateOf(0) } // 0 home, 1 profile, 2 exclusions, 3 diagnostics
@@ -92,6 +93,8 @@ class MainActivity : ComponentActivity() {
                     stats = stats,
                     history = history,
                     evenSplit = even,
+                    balancePolicy = policy,
+                    onBalancePolicy = { Engine.setBalancePolicy(this,it) },
                     onToggle = ::toggle,
                     onEvenSplit = { Engine.setEvenSplit(this, it) },
                     error = error,

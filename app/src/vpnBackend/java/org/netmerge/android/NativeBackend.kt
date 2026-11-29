@@ -18,6 +18,7 @@ internal object NativeBackend {
     fun setNetworks(json: String) = vpnmobile.Vpnmobile.setNetworks(json)
     fun stats(): String = vpnmobile.Vpnmobile.stats()
     fun setAutoWeights(on: Boolean) = vpnmobile.Vpnmobile.setAutoWeights(on)
+    fun setBalancePolicy(policy: Engine.BalancePolicy) = vpnmobile.Vpnmobile.setBalancePolicy(policy.wire)
     fun validate(link: String, endpoint: String): Boolean =
         runCatching { vpnmobile.Vpnmobile.validateEndpoint(link, endpoint) }.isSuccess
 }

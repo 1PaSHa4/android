@@ -29,6 +29,7 @@ var (
 	indexes = map[string]int{}
 	nextIndex int
 	auto = true
+	policy = "legacy" 
 	lastNetworks string
 )
 
@@ -93,12 +94,21 @@ func setNetworksLocked(raw string) error {
 	return nil
 }
 
-func SetAutoWeights(on bool) {
+func SetAutoWeights(on bool) { if on { _=SetBalancePolicy("legacy") } else { _=SetBalancePolicy("even") } }
+
+func SetBalancePolicy(mode string) error {
 	mu.Lock()
-	auto = on
-	sched.SetAuto(on)
-	if lastNetworks != "" { _ = setNetworksLocked(lastNetworks) }
-	mu.Unlock()
+	defer mu.Unlock()
+	switch mode {
+	case "legacy", "even", "adaptive":
+	default: return errors.New("invalid balancing policy")
+	}
+	if mode==policy { return nil }
+	auto=mode!="even"
+	policy=mode
+	if mode=="adaptive" {sched.SetAdaptive()} else {sched.SetAuto(auto)}
+	if lastNetworks!="" {return setNetworksLocked(lastNetworks)}
+	return nil
 }
 
 // ValidateProfile checks syntax only, without network I/O.
@@ -204,6 +214,7 @@ func Stats() string {
 			"total":s.Total,"failed":s.Failed,"bytesIn":s.BytesIn,"bytesOut":s.BytesOut,
 			"rateIn":s.RateIn,"rateOut":s.RateOut,"weight":s.Weight,"present":s.Present,
 			"weight6":s.Weight6,"baseWeight":s.BaseWeight,"peak":s.Peak,"peak6":s.Peak6,"peakUp":s.PeakUp,"peakUp6":s.PeakUp6,"uploading":s.Uploading,
+			"adaptiveRx":s.AdaptiveRx,"adaptiveRx6":s.AdaptiveRx6,"adaptiveTx":s.AdaptiveTx,"adaptiveTx6":s.AdaptiveTx6,"explorationPicks":s.ExplorationPicks,
 			"tcpAttempts":s.TCPAttempts,"tcpOpened":s.TCPOpened,"tcpErrors":s.TCPErrors,"tcpRetryable":s.TCPRetryable,
 			"udpAttempts":s.UDPAttempts,"udpOpened":s.UDPOpened,"udpErrors":s.UDPErrors,"probeMS":s.ProbeMS,"probeMS6":s.ProbeMS6,
 		})
