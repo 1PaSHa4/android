@@ -71,6 +71,7 @@ fun MainScreen(
     error: String? = null,
     onOpenVpnSettings: (() -> Unit)? = null,
     onOpenExclusions: (() -> Unit)? = null,
+    onOpenDiagnostics: (() -> Unit)? = null,
     mode: Engine.Mode = Engine.Mode.MERGE_ONLY,
     onMode: (Engine.Mode) -> Unit = {},
 ) {
@@ -99,6 +100,7 @@ fun MainScreen(
             if (error != null) Text(error, color = p.bad, fontSize = 14.sp)
             if (onOpenVpnSettings != null) TextButton(onClick = onOpenVpnSettings) { Text("VPN profile") }
             if (onOpenExclusions != null) TextButton(onClick = onOpenExclusions) { Text("App exclusions") }
+            if (onOpenDiagnostics != null) TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
             Spacer(Modifier.height(16.dp))
             PowerButton(phase, onToggle, size = 172.dp)
             Spacer(Modifier.height(16.dp))
@@ -261,7 +263,7 @@ private fun NetworkCard(s: Stats, all: List<Stats>, index: Int) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(s.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(s.displayName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Canvas(Modifier.size(8.dp)) {
                             drawCircle(statusColor.copy(alpha = if (s.status == "up") dot else 1f))

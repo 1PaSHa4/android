@@ -203,6 +203,9 @@ func Stats() string {
 			"name":s.Name,"state":s.State,"state6":s.State6,"active":s.Active,
 			"total":s.Total,"failed":s.Failed,"bytesIn":s.BytesIn,"bytesOut":s.BytesOut,
 			"rateIn":s.RateIn,"rateOut":s.RateOut,"weight":s.Weight,"present":s.Present,
+			"weight6":s.Weight6,"baseWeight":s.BaseWeight,"peak":s.Peak,"peak6":s.Peak6,"peakUp":s.PeakUp,"peakUp6":s.PeakUp6,"uploading":s.Uploading,
+			"tcpAttempts":s.TCPAttempts,"tcpOpened":s.TCPOpened,"tcpErrors":s.TCPErrors,"tcpRetryable":s.TCPRetryable,
+			"udpAttempts":s.UDPAttempts,"udpOpened":s.UDPOpened,"udpErrors":s.UDPErrors,"probeMS":s.ProbeMS,"probeMS6":s.ProbeMS6,
 		})
 	}
 	b,_ := json.Marshal(out)

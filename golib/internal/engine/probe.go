@@ -20,12 +20,12 @@ const (
 	probeEveryDown = 4 * time.Second
 )
 
-func probe(sl *Slot, f Family) bool { return probeWithTargets(sl, f, probeTargets) }
+func probe(sl *Slot, f Family) bool { ok,_ := probeWithTargets(sl, f, probeTargets); return ok }
 
-func probeWithTargets(sl *Slot, f Family, targets [2][]string) bool {
+func probeWithTargets(sl *Slot, f Family, targets [2][]string) (bool,time.Duration) {
 	ip := sl.ip(f)
 	if ip == nil {
-		return false
+		return false,0
 	}
 	network := "tcp4"
 	if f == Fam6 {
@@ -33,12 +33,14 @@ func probeWithTargets(sl *Slot, f Family, targets [2][]string) bool {
 	}
 	for _, t := range targets[f] {
 		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: ip}, Control: nics.ForceEgress(sl.Index, f == Fam6), Timeout: probeTimeout}
+		started := time.Now()
 		if c, err := d.Dial(network, t); err == nil {
+			elapsed := time.Since(started)
 			c.Close()
-			return true
+			return true,elapsed
 		}
 	}
-	return false
+	return false,0
 }
 
 type probeJob struct {
@@ -78,9 +80,9 @@ func (s *Scheduler) runProbes(stop <-chan struct{}, targets [2][]string) {
 			go func() {
 				defer j.sl.probing[j.f].Store(false)
 				if len(targets[j.f]) == 0 { return }
-				up := probeWithTargets(j.sl, j.f, targets)
+				up, elapsed := probeWithTargets(j.sl, j.f, targets)
 				select { case <-stop: return; default: }
-				s.SetState(j.sl, j.f, up)
+				s.setProbeResult(j.sl, j.f, up, elapsed)
 			}()
 		}
 	}

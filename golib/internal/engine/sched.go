@@ -46,6 +46,8 @@ type Slot struct {
 	addr  atomic.Pointer[slotAddr]
 
 	active, total, failed atomic.Int64 // active is across families (idle check on removal)
+	tcpAttempts, tcpOpened, tcpErrors, tcpRetryable atomic.Int64
+	udpAttempts, udpOpened, udpErrors atomic.Int64
 	actF                  [2]atomic.Int64
 	bytesIn, bytesOut     [2]atomic.Int64
 	probing               [2]atomic.Bool
@@ -56,6 +58,7 @@ type Slot struct {
 	present         bool
 	state           [2]linkState
 	lastProbe       [2]time.Time
+	probeMS         [2]float64 // successful TCP connect duration; 0 means unavailable
 	downUntil       [2]time.Time
 	lastIn, lastOut [2]int64
 	rateIn, rateOut [2]float64 // bytes/s over the last tick
@@ -90,6 +93,11 @@ type SlotStats struct {
 	Present           bool
 	Active, Total     int64
 	Failed            int64
+	TCPAttempts, TCPOpened, TCPErrors, TCPRetryable int64
+	UDPAttempts, UDPOpened, UDPErrors int64
+	ProbeMS, ProbeMS6 float64
+	BaseWeight, PeakUp, PeakUp6 float64
+	Uploading bool
 	BytesIn, BytesOut int64
 	RateIn, RateOut   float64 // through net-merge, both families summed (bytes/s)
 	LinkIn, LinkOut   float64 // through the adapter by any app, from the OS's counters (bytes/s)
@@ -214,6 +222,7 @@ func (s *Scheduler) Tick(dt time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sec := dt.Seconds()
+	if sec <= 0 { return }
 	for i, sl := range slots {
 		in, out, ok := samples[i].in, samples[i].out, samples[i].ok
 		if !sl.present || !ok {
@@ -413,9 +422,15 @@ func (s *Scheduler) ReleaseFor(sl *Slot, f Family) {
 
 // SetState records a probe result. A passing probe also clears any link-error cooldown.
 func (s *Scheduler) SetState(sl *Slot, f Family, up bool) {
+	s.setProbeResult(sl,f,up,0)
+}
+
+func (s *Scheduler) setProbeResult(sl *Slot, f Family, up bool, elapsed time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	sl.probeMS[f] = 0
 	if up {
+		sl.probeMS[f] = float64(elapsed)/float64(time.Millisecond)
 		sl.state[f] = stateUp
 		sl.downUntil[f] = time.Time{}
 	} else {
@@ -469,6 +484,10 @@ func (s *Scheduler) Snapshot() []SlotStats {
 			RateIn:   sl.rateIn[Fam4] + sl.rateIn[Fam6], RateOut: sl.rateOut[Fam4] + sl.rateOut[Fam6],
 			LinkIn: sl.linkRateIn, LinkOut: sl.linkRateOut,
 			Peak: sl.peak[Fam4], Peak6: sl.peak[Fam6],
+			TCPAttempts: sl.tcpAttempts.Load(), TCPOpened: sl.tcpOpened.Load(), TCPErrors: sl.tcpErrors.Load(), TCPRetryable: sl.tcpRetryable.Load(),
+			UDPAttempts: sl.udpAttempts.Load(), UDPOpened: sl.udpOpened.Load(), UDPErrors: sl.udpErrors.Load(),
+			ProbeMS: sl.probeMS[Fam4], ProbeMS6: sl.probeMS[Fam6], BaseWeight: sl.base,
+			PeakUp: sl.peakUp[Fam4], PeakUp6: sl.peakUp[Fam6], Uploading: s.uploading,
 		}
 		if a.ip4 != nil {
 			st.IP, st.State = a.ip4.String(), sl.state[Fam4].String()

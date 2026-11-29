@@ -89,6 +89,7 @@ class MergeVpnService : VpnService() {
         Engine.setPhase(Engine.Phase.STARTING)
         Engine.loadSettings(this)
         activeMode = Engine.mode.value
+        if (BuildConfig.EXPERIMENTAL_VPN) Diagnostics.begin(activeMode,Engine.evenSplit.value)
         requestTileUpdate()
         val t = NetworkTracker(this) { nets -> main.post { onNetworks(nets) } }
         tracker = t
@@ -218,9 +219,11 @@ class MergeVpnService : VpnService() {
         // Serialize stop after any queued start or network update.
         worker.execute {
             runCatching { NativeBackend.stop() }
+            val finalStats = if (BuildConfig.EXPERIMENTAL_VPN) runCatching { Stats.parse(NativeBackend.stats()) }.getOrNull() else null
             runCatching { NativeBackend.setNetworks("[]") }
             runCatching { oldTun?.close() }
             main.post {
+                if (finalStats != null) Diagnostics.sample(finalStats,Engine.evenSplit.value,true)
                 Engine.setPhase(Engine.Phase.OFF)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -287,7 +290,7 @@ class MergeVpnService : VpnService() {
         if (Engine.phase.value != Engine.Phase.ON) return
         val stats = Engine.stats.value
         val text = if (stats.isEmpty()) getString(R.string.notif_waiting)
-        else stats.joinToString("\n") { "${it.name}: ${Stats.rate(it.rateIn + it.rateOut)} · ${it.status}" }
+        else stats.joinToString("\n") { "${it.displayName}: ↓ ${Stats.rate(it.rateIn)} ↑ ${Stats.rate(it.rateOut)} · ${it.status}" }
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
     }
 }

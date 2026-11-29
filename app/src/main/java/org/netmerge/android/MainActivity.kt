@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.netmerge.android.ui.ExperimentalVpnSettings
+import org.netmerge.android.ui.DiagnosticsScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,6 +43,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pendingReport: String? = null
+    private val exportReport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val report = pendingReport
+        pendingReport = null
+        if (uri != null && report != null) {
+            val ok = runCatching { contentResolver.openOutputStream(uri)?.use { it.write(report.toByteArray(Charsets.UTF_8)) } ?: error("Cannot open file") }.isSuccess
+            Toast.makeText(this, if(ok) "Diagnostic report saved" else "Export failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 val even by Engine.evenSplit.collectAsState()
                 val error by Engine.error.collectAsState()
                 val mode by Engine.mode.collectAsState()
-                var settings by remember { mutableStateOf(0) } // 0 home, 1 profile, 2 exclusions
+                var settings by remember { mutableStateOf(0) } // 0 home, 1 profile, 2 exclusions, 3 diagnostics
                 DisposableEffect(settings) {
                     if (BuildConfig.EXPERIMENTAL_VPN && settings == 1) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -66,7 +77,10 @@ class MainActivity : ComponentActivity() {
                     val palette = LocalPalette.current
                     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.backgroundTop,palette.backgroundBottom))).safeDrawingPadding().padding(20.dp)) {
                         TextButton(onClick = { settings = 0 }) { Text("Back") }
-                        ExperimentalVpnSettings(
+                        if (settings == 3) DiagnosticsScreen(onExport = {
+                            pendingReport = Diagnostics.report()
+                            exportReport.launch("net-merge-diagnostics.json")
+                        }, modifier = Modifier.weight(1f)) else ExperimentalVpnSettings(
                             running = phase != Engine.Phase.OFF,
                             profilePage = settings == 1,
                             validate = { link, ip -> NativeBackend.validate(link, ip) },
@@ -83,6 +97,7 @@ class MainActivity : ComponentActivity() {
                     error = error,
                     onOpenVpnSettings = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 1 }) else null,
                     onOpenExclusions = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 2 }) else null,
+                    onOpenDiagnostics = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 3 }) else null,
                     mode = mode,
                     onMode = { Engine.setMode(this,it) },
                 )

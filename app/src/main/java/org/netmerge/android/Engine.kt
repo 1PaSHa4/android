@@ -41,12 +41,16 @@ object Engine {
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
-    internal fun setError(message: String?) { _error.value = message }
+    internal fun setError(message: String?) {
+        _error.value = message
+        if (message != null && BuildConfig.EXPERIMENTAL_VPN) Diagnostics.event("serviceError",_evenSplit.value)
+    }
 
     val running: Boolean get() = _phase.value == Phase.ON
 
     internal fun setPhase(p: Phase) {
         _phase.value = p
+        if (BuildConfig.EXPERIMENTAL_VPN && p != Phase.STARTING) Diagnostics.event(p.name.lowercase(),_evenSplit.value)
         if (p == Phase.OFF) {
             _stats.value = emptyList()
             _history.value = emptyMap()
@@ -55,7 +59,9 @@ object Engine {
 
     /** Reads the engine's counters. Called by the service every second while it runs. */
     internal fun sample() {
-        val now = Stats.parse(NativeBackend.stats()).filter { it.present }
+        val all = Stats.parse(NativeBackend.stats())
+        if (BuildConfig.EXPERIMENTAL_VPN) Diagnostics.sample(all,_evenSplit.value)
+        val now = all.filter { it.present }
         _stats.value = now
         val old = _history.value
         _history.value = now.associate { s ->
@@ -78,6 +84,7 @@ object Engine {
     fun setEvenSplit(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("even_split", on).apply()
         _evenSplit.value = on
+        if (BuildConfig.EXPERIMENTAL_VPN && _phase.value != Phase.OFF) Diagnostics.event("weightModeChanged",on)
         applySettings()
     }
 
