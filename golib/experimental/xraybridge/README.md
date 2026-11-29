@@ -12,3 +12,7 @@ The separate ARM64 debug APK is built using `-PexperimentalVpn=true`. It has pac
 - Do not send credentials to CI, GitHub issues, logs, or the repository. Debug APK signing may differ between CI runs; uninstalling clears saved settings.
 
 Before distributing a release, audit and package the dependency notices and license obligations.
+
+## Direct baseline benchmark
+
+Stop VPNs, open Benchmark, and explicitly start the test. The app binds HTTPS connections to each selected Android Network, comparing Wi-Fi only, cellular only, and concurrent direct traffic. Four 10 MB downloads and four 5 MB uploads per network per group, at most 240 MB of payload. All requests go to Cloudflare speed test endpoints. Upload bytes count only after HTTP success; rates include setup and response time. This is not a TUN or scheduler benchmark. JSON export excludes network handles and credentials. No automatic runs. The screen cancels the experiment on exit or activity backgrounding. Live tests are pending.

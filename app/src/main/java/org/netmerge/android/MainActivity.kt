@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.netmerge.android.ui.ExperimentalVpnSettings
 import org.netmerge.android.ui.DiagnosticsScreen
+import org.netmerge.android.ui.BenchmarkScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 val policy by Engine.balancePolicy.collectAsState()
                 val error by Engine.error.collectAsState()
                 val mode by Engine.mode.collectAsState()
-                var settings by remember { mutableStateOf(0) } // 0 home, 1 profile, 2 exclusions, 3 diagnostics
+                var settings by remember { mutableStateOf(0) } // 0 home, 1 profile, 2 exclusions, 3 diagnostics, 4 benchmark
                 DisposableEffect(settings) {
                     if (BuildConfig.EXPERIMENTAL_VPN && settings == 1) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -78,7 +79,10 @@ class MainActivity : ComponentActivity() {
                     val palette = LocalPalette.current
                     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.backgroundTop,palette.backgroundBottom))).safeDrawingPadding().padding(20.dp)) {
                         TextButton(onClick = { settings = 0 }) { Text("Back") }
-                        if (settings == 3) DiagnosticsScreen(onExport = {
+                        if (settings == 4) BenchmarkScreen(onExport={
+                            pendingReport=Benchmark.report()
+                            exportReport.launch("net-merge-benchmark.json")
+                        },modifier=Modifier.weight(1f)) else if (settings == 3) DiagnosticsScreen(onExport = {
                             pendingReport = Diagnostics.report()
                             exportReport.launch("net-merge-diagnostics.json")
                         }, modifier = Modifier.weight(1f)) else ExperimentalVpnSettings(
@@ -101,6 +105,7 @@ class MainActivity : ComponentActivity() {
                     onOpenVpnSettings = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 1 }) else null,
                     onOpenExclusions = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 2 }) else null,
                     onOpenDiagnostics = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 3 }) else null,
+                    onOpenBenchmark = if (BuildConfig.EXPERIMENTAL_VPN) ({ settings = 4 }) else null,
                     mode = mode,
                     onMode = { Engine.setMode(this,it) },
                 )
@@ -117,7 +122,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        Benchmark.cancel()
+        super.onStop()
+    }
+
     private fun toggle() {
+        if(Benchmark.running.value) return
         if (Engine.phase.value != Engine.Phase.OFF) {
             MergeVpnService.stop(this)
             return

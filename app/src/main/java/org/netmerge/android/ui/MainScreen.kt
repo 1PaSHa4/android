@@ -72,6 +72,7 @@ fun MainScreen(
     onOpenVpnSettings: (() -> Unit)? = null,
     onOpenExclusions: (() -> Unit)? = null,
     onOpenDiagnostics: (() -> Unit)? = null,
+    onOpenBenchmark: (() -> Unit)? = null,
     balancePolicy: Engine.BalancePolicy = Engine.BalancePolicy.LEGACY,
     onBalancePolicy: (Engine.BalancePolicy) -> Unit = {},
     mode: Engine.Mode = Engine.Mode.MERGE_ONLY,
@@ -103,10 +104,23 @@ fun MainScreen(
             if (onOpenVpnSettings != null) TextButton(onClick = onOpenVpnSettings) { Text("VPN profile") }
             if (onOpenExclusions != null) TextButton(onClick = onOpenExclusions) { Text("App exclusions") }
             if (onOpenDiagnostics != null) TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
+            if (onOpenBenchmark != null) TextButton(onClick = onOpenBenchmark) { Text("Benchmark") }
             Spacer(Modifier.height(16.dp))
             PowerButton(phase, onToggle, size = 172.dp)
             Spacer(Modifier.height(16.dp))
             CombinedSpeed(phase, stats)
+            if (BuildConfig.EXPERIMENTAL_VPN) {
+                Spacer(Modifier.height(14.dp))
+                Card {
+                    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text("Balancing policy",fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
+                        for (policy in Engine.BalancePolicy.entries) {
+                            FilterChip(modifier=Modifier.fillMaxWidth(),selected=policy==balancePolicy,enabled=phase==Engine.Phase.OFF,onClick={onBalancePolicy(policy)},label={Text(policy.title)})
+                        }
+                        Text("Stop merging to change policy.",color=p.muted,fontSize=13.sp)
+                    }
+                }
+            }
             Spacer(Modifier.height(18.dp))
 
             AnimatedVisibility(
@@ -130,15 +144,7 @@ fun MainScreen(
                 IntroCard()
             }
             Spacer(Modifier.height(14.dp))
-            if (BuildConfig.EXPERIMENTAL_VPN) {
-                Card {
-                    Text("Balancing policy", fontWeight=FontWeight.SemiBold)
-                    for (policy in Engine.BalancePolicy.entries) {
-                        FilterChip(selected=policy==balancePolicy,enabled=phase==Engine.Phase.OFF,onClick={onBalancePolicy(policy)},label={Text(policy.title)})
-                    }
-                    Text("Stop merging to change policy. Adaptive v2 uses bounded weights, latency and periodic exploration.",color=p.muted,fontSize=13.sp)
-                }
-            } else SettingsCard(evenSplit, onEvenSplit)
+            if (!BuildConfig.EXPERIMENTAL_VPN) SettingsCard(evenSplit, onEvenSplit)
             Spacer(Modifier.height(18.dp))
             Text(
                 "Android port of net-merge by Rohit Mahto · MIT",
@@ -344,7 +350,7 @@ private fun IntroCard() {
             Spacer(Modifier.height(8.dp))
             Text(
                 "Each new connection goes out over Wi-Fi or mobile data, balanced by how fast each one is. " +
-                    "Downloads and pages that open many connections get faster; a single connection stays on one network. " +
+                    "Multiple connections may improve throughput; a single connection stays on one network. " +
                     "Mobile data stays on while merging, so keep an eye on your data plan.",
                 color = p.muted, fontSize = 14.sp, lineHeight = 20.sp,
             )

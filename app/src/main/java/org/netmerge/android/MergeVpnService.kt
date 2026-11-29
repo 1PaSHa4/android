@@ -70,6 +70,13 @@ class MergeVpnService : VpnService() {
             shutdown()
             return START_NOT_STICKY
         }
+        if (Benchmark.running.value && Engine.phase.value == Engine.Phase.OFF) {
+            goForeground()
+            Engine.setError("Stop the benchmark before starting VPN")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // ACTION_START, or the system starting us for always-on VPN (action android.net.VpnService).
         goForeground()
         if (Engine.phase.value == Engine.Phase.OFF && !shuttingDown) begin()
