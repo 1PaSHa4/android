@@ -46,6 +46,8 @@ type Slot struct {
 	addr  atomic.Pointer[slotAddr]
 
 	active, total, failed atomic.Int64 // active is across families (idle check on removal)
+	tcpAttempts, tcpOpened, tcpErrors, tcpRetryable atomic.Int64
+	udpAttempts, udpOpened, udpErrors atomic.Int64
 	actF                  [2]atomic.Int64
 	bytesIn, bytesOut     [2]atomic.Int64
 	probing               [2]atomic.Bool
@@ -56,6 +58,10 @@ type Slot struct {
 	present         bool
 	state           [2]linkState
 	lastProbe       [2]time.Time
+	adaptiveRx, adaptiveTx [2]float64
+	adaptiveLastTCP [2]uint64
+	adaptivePicks [2]atomic.Int64
+	probeMS         [2]float64 // successful TCP connect duration; 0 means unavailable
 	downUntil       [2]time.Time
 	lastIn, lastOut [2]int64
 	rateIn, rateOut [2]float64 // bytes/s over the last tick
@@ -90,6 +96,13 @@ type SlotStats struct {
 	Present           bool
 	Active, Total     int64
 	Failed            int64
+	TCPAttempts, TCPOpened, TCPErrors, TCPRetryable int64
+	UDPAttempts, UDPOpened, UDPErrors int64
+	ProbeMS, ProbeMS6 float64
+	BaseWeight, PeakUp, PeakUp6 float64
+	Uploading bool
+	AdaptiveRx, AdaptiveRx6, AdaptiveTx, AdaptiveTx6 float64
+	ExplorationPicks int64
 	BytesIn, BytesOut int64
 	RateIn, RateOut   float64 // through net-merge, both families summed (bytes/s)
 	LinkIn, LinkOut   float64 // through the adapter by any app, from the OS's counters (bytes/s)
@@ -103,6 +116,8 @@ type Scheduler struct {
 	mu    sync.Mutex
 	slots []*Slot
 	auto  bool
+	adaptive bool
+	adaptiveSequence [2]uint64
 	now   func() time.Time
 
 	// Android port: while traffic is mostly upload, auto weights follow each network's upload
@@ -122,7 +137,22 @@ func NewScheduler(nics []nics.Nic) *Scheduler {
 func (s *Scheduler) SetAuto(on bool) {
 	s.mu.Lock()
 	s.auto = on
+	s.adaptive = false
 	s.mu.Unlock()
+}
+
+// SetAdaptive selects the independent experimental policy. Legacy SetAuto is unchanged.
+func (s *Scheduler) SetAdaptive() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.adaptive { return }
+	s.auto, s.adaptive = true,true
+	s.adaptiveSequence = [2]uint64{}
+	for _,sl := range s.slots {
+		sl.adaptiveLastTCP = [2]uint64{}
+		sl.adaptiveRx,sl.adaptiveTx = [2]float64{},[2]float64{}
+		sl.weight = [2]float64{max(0.25,sl.base),max(0.25,sl.base)}
+	}
 }
 
 func normAddr(n nics.Nic) *slotAddr {
@@ -214,6 +244,7 @@ func (s *Scheduler) Tick(dt time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sec := dt.Seconds()
+	if sec <= 0 { return }
 	for i, sl := range slots {
 		in, out, ok := samples[i].in, samples[i].out, samples[i].ok
 		if !sl.present || !ok {
@@ -248,6 +279,7 @@ func (s *Scheduler) Tick(dt time.Duration) {
 			in, out := sl.bytesIn[f].Load(), sl.bytesOut[f].Load()
 			sl.rateIn[f] = float64(in-sl.lastIn[f]) / sec
 			sl.rateOut[f] = float64(out-sl.lastOut[f]) / sec
+			if s.adaptive { updateAdaptiveEstimate(sl,f) }
 			sl.lastIn[f], sl.lastOut[f] = in, out
 			r := sl.rateIn[f] + sl.rateOut[f]
 			if r >= 0.05*sl.peak[f] {
@@ -294,6 +326,7 @@ func (s *Scheduler) Tick(dt time.Duration) {
 		if !s.auto {
 			continue
 		}
+		if s.adaptive { s.updateAdaptiveWeights(f,dt); continue }
 		for _, sl := range s.slots {
 			if !sl.present || sl.ip(f) == nil {
 				continue
@@ -322,6 +355,15 @@ func (s *Scheduler) Release(sl *Slot)                       { s.ReleaseFor(sl, F
 
 // AcquireFor picks a NIC that has an address of the given family.
 func (s *Scheduler) AcquireFor(f Family, skip map[string]struct{}) *Slot {
+	return s.acquireFor(f,skip,false)
+}
+
+// AcquireTCPFor reserves periodic exploration for TCP, not short UDP/DNS sockets.
+func (s *Scheduler) AcquireTCPFor(f Family, skip map[string]struct{}) *Slot {
+	return s.acquireFor(f,skip,true)
+}
+
+func (s *Scheduler) acquireFor(f Family, skip map[string]struct{}, tcp bool) *Slot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -365,6 +407,16 @@ func (s *Scheduler) AcquireFor(f Family, skip map[string]struct{}) *Slot {
 		if score := float64(sl.actF[f].Load()+1) / sl.weight[f]; score < bestScore {
 			best, bestScore = sl, score
 		}
+	}
+	if s.adaptive && tcp {
+		s.adaptiveSequence[f]++
+		seq := s.adaptiveSequence[f]
+		if len(pool)>1 && seq%8==0 && len(skip)==0 {
+			// Every eighth fresh TCP attempt explores the least recently chosen eligible link.
+			for _,sl := range pool { if sl.adaptiveLastTCP[f] < best.adaptiveLastTCP[f] { best=sl } }
+			best.adaptivePicks[f].Add(1)
+		}
+		best.adaptiveLastTCP[f]=seq
 	}
 	best.active.Add(1)
 	best.actF[f].Add(1)
@@ -413,9 +465,15 @@ func (s *Scheduler) ReleaseFor(sl *Slot, f Family) {
 
 // SetState records a probe result. A passing probe also clears any link-error cooldown.
 func (s *Scheduler) SetState(sl *Slot, f Family, up bool) {
+	s.setProbeResult(sl,f,up,0)
+}
+
+func (s *Scheduler) setProbeResult(sl *Slot, f Family, up bool, elapsed time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	sl.probeMS[f] = 0
 	if up {
+		sl.probeMS[f] = float64(elapsed)/float64(time.Millisecond)
 		sl.state[f] = stateUp
 		sl.downUntil[f] = time.Time{}
 	} else {
@@ -469,6 +527,11 @@ func (s *Scheduler) Snapshot() []SlotStats {
 			RateIn:   sl.rateIn[Fam4] + sl.rateIn[Fam6], RateOut: sl.rateOut[Fam4] + sl.rateOut[Fam6],
 			LinkIn: sl.linkRateIn, LinkOut: sl.linkRateOut,
 			Peak: sl.peak[Fam4], Peak6: sl.peak[Fam6],
+			TCPAttempts: sl.tcpAttempts.Load(), TCPOpened: sl.tcpOpened.Load(), TCPErrors: sl.tcpErrors.Load(), TCPRetryable: sl.tcpRetryable.Load(),
+			UDPAttempts: sl.udpAttempts.Load(), UDPOpened: sl.udpOpened.Load(), UDPErrors: sl.udpErrors.Load(),
+			ProbeMS: sl.probeMS[Fam4], ProbeMS6: sl.probeMS[Fam6], BaseWeight: sl.base,
+			PeakUp: sl.peakUp[Fam4], PeakUp6: sl.peakUp[Fam6], Uploading: s.uploading,
+			AdaptiveRx:sl.adaptiveRx[Fam4], AdaptiveRx6:sl.adaptiveRx[Fam6], AdaptiveTx:sl.adaptiveTx[Fam4], AdaptiveTx6:sl.adaptiveTx[Fam6], ExplorationPicks:sl.adaptivePicks[Fam4].Load()+sl.adaptivePicks[Fam6].Load(),
 		}
 		if a.ip4 != nil {
 			st.IP, st.State = a.ip4.String(), sl.state[Fam4].String()

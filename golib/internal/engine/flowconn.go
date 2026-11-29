@@ -95,15 +95,18 @@ func (b *Balancer) ListenUDP(ctx context.Context, f Family) (net.PacketConn, err
 		}
 		tried[sl.key] = struct{}{}
 		lc := net.ListenConfig{Control: nics.ForceEgress(sl.Index, f == Fam6)}
+		sl.udpAttempts.Add(1)
 		pc, err := lc.ListenPacket(ctx, network, net.JoinHostPort(sl.ip(f).String(), "0"))
 		b.S.ReleaseFor(sl, f)
 		if err != nil {
+			sl.udpErrors.Add(1)
 			if classify(err).linkDown {
 				b.S.Fail(sl, f, b.FailCooldown)
 			}
 			lastErr = err
 			continue
 		}
+		sl.udpOpened.Add(1)
 		spc := &slotPacketConn{PacketConn: pc, sl: sl, fam: f}
 		sl.conns.Store(spc, struct{}{})
 		return spc, nil

@@ -144,7 +144,7 @@ func (b *Balancer) DialTCP(ctx context.Context, host string, port int) (net.Conn
 		rep, lastErr = repNetUnreachable, errors.New("no usable IPv6 adapter")
 	}
 	for {
-		sl := b.S.AcquireFor(f, tried)
+		sl := b.S.AcquireTCPFor(f, tried)
 		if sl == nil {
 			return nil, nil, f, &dialError{rep: rep, err: lastErr}
 		}
@@ -155,12 +155,16 @@ func (b *Balancer) DialTCP(ctx context.Context, host string, port int) (net.Conn
 			Timeout:   b.ConnectTimeout,
 			KeepAlive: 30 * time.Second,
 		}
+		sl.tcpAttempts.Add(1)
 		conn, err := d.DialContext(ctx, network, net.JoinHostPort(host, strconv.Itoa(port)))
 		if err == nil {
+			sl.tcpOpened.Add(1)
 			return conn, sl, f, nil
 		}
 		b.S.ReleaseFor(sl, f)
 		c := classify(err)
+		sl.tcpErrors.Add(1)
+		if c.retry && ctx.Err() == nil { sl.tcpRetryable.Add(1) }
 		if c.linkDown {
 			b.S.Fail(sl, f, b.FailCooldown)
 		}

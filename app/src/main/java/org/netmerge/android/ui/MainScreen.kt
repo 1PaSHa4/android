@@ -39,6 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
+import org.netmerge.android.BuildConfig
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -65,6 +68,15 @@ fun MainScreen(
     evenSplit: Boolean,
     onToggle: () -> Unit,
     onEvenSplit: (Boolean) -> Unit,
+    error: String? = null,
+    onOpenVpnSettings: (() -> Unit)? = null,
+    onOpenExclusions: (() -> Unit)? = null,
+    onOpenDiagnostics: (() -> Unit)? = null,
+    onOpenBenchmark: (() -> Unit)? = null,
+    balancePolicy: Engine.BalancePolicy = Engine.BalancePolicy.LEGACY,
+    onBalancePolicy: (Engine.BalancePolicy) -> Unit = {},
+    mode: Engine.Mode = Engine.Mode.MERGE_ONLY,
+    onMode: (Engine.Mode) -> Unit = {},
 ) {
     val p = LocalPalette.current
     Box(
@@ -80,11 +92,35 @@ fun MainScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Header(phase, stats.size)
+            Header(phase, stats.size, mode)
+            if (BuildConfig.EXPERIMENTAL_VPN) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = mode == Engine.Mode.MERGE_ONLY, onClick = { onMode(Engine.Mode.MERGE_ONLY) }, enabled = phase == Engine.Phase.OFF, label = { Text("Merge Only") })
+                    FilterChip(selected = mode == Engine.Mode.MERGE_VPN, onClick = { onMode(Engine.Mode.MERGE_VPN) }, enabled = phase == Engine.Phase.OFF, label = { Text("Merge + VPN") })
+                }
+                Text(if (mode == Engine.Mode.MERGE_ONLY) "Direct traffic · no remote VPN encryption" else "Experimental VPN · connection not independently verified", color = p.warn, fontSize = 12.sp)
+            }
+            if (error != null) Text(error, color = p.bad, fontSize = 14.sp)
+            if (onOpenVpnSettings != null) TextButton(onClick = onOpenVpnSettings) { Text("VPN profile") }
+            if (onOpenExclusions != null) TextButton(onClick = onOpenExclusions) { Text("App exclusions") }
+            if (onOpenDiagnostics != null) TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
+            if (onOpenBenchmark != null) TextButton(onClick = onOpenBenchmark) { Text("Benchmark") }
             Spacer(Modifier.height(16.dp))
             PowerButton(phase, onToggle, size = 172.dp)
             Spacer(Modifier.height(16.dp))
             CombinedSpeed(phase, stats)
+            if (BuildConfig.EXPERIMENTAL_VPN) {
+                Spacer(Modifier.height(14.dp))
+                Card {
+                    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text("Balancing policy",fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
+                        for (policy in Engine.BalancePolicy.entries) {
+                            FilterChip(modifier=Modifier.fillMaxWidth(),selected=policy==balancePolicy,enabled=phase==Engine.Phase.OFF,onClick={onBalancePolicy(policy)},label={Text(policy.title)})
+                        }
+                        Text("Stop merging to change policy.",color=p.muted,fontSize=13.sp)
+                    }
+                }
+            }
             Spacer(Modifier.height(18.dp))
 
             AnimatedVisibility(
@@ -108,7 +144,7 @@ fun MainScreen(
                 IntroCard()
             }
             Spacer(Modifier.height(14.dp))
-            SettingsCard(evenSplit, onEvenSplit)
+            if (!BuildConfig.EXPERIMENTAL_VPN) SettingsCard(evenSplit, onEvenSplit)
             Spacer(Modifier.height(18.dp))
             Text(
                 "Android port of net-merge by Rohit Mahto · MIT",
@@ -120,11 +156,11 @@ fun MainScreen(
 }
 
 @Composable
-private fun Header(phase: Engine.Phase, networks: Int) {
+private fun Header(phase: Engine.Phase, networks: Int, mode: Engine.Mode) {
     val p = LocalPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            "net-merge",
+            if (BuildConfig.EXPERIMENTAL_VPN) "net-merge VPN" else "net-merge",
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -135,7 +171,7 @@ private fun Header(phase: Engine.Phase, networks: Int) {
             label = "status",
         ) { (ph, n) ->
             val (text, color) = when (ph) {
-                Engine.Phase.OFF -> "Off · tap to merge Wi-Fi and mobile data" to p.muted
+                Engine.Phase.OFF -> (if (BuildConfig.EXPERIMENTAL_VPN && mode == Engine.Mode.MERGE_VPN) "Off · configure VPN profile first" else "Off · tap to merge Wi-Fi and mobile data") to p.muted
                 Engine.Phase.STARTING -> "Connecting…" to p.warn
                 Engine.Phase.ON -> when (n) {
                     0 -> "Waiting for networks" to p.warn
@@ -243,7 +279,7 @@ private fun NetworkCard(s: Stats, all: List<Stats>, index: Int) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(s.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(s.displayName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Canvas(Modifier.size(8.dp)) {
                             drawCircle(statusColor.copy(alpha = if (s.status == "up") dot else 1f))
@@ -314,7 +350,7 @@ private fun IntroCard() {
             Spacer(Modifier.height(8.dp))
             Text(
                 "Each new connection goes out over Wi-Fi or mobile data, balanced by how fast each one is. " +
-                    "Downloads and pages that open many connections get faster; a single connection stays on one network. " +
+                    "Multiple connections may improve throughput; a single connection stays on one network. " +
                     "Mobile data stays on while merging, so keep an eye on your data plan.",
                 color = p.muted, fontSize = 14.sp, lineHeight = 20.sp,
             )
