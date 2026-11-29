@@ -25,7 +25,7 @@ internal fun BenchmarkScreen(onExport:()->Unit,modifier:Modifier=Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text("Benchmark",style=MaterialTheme.typography.headlineSmall)
         Text("Direct Wi-Fi, mobile data, and both in parallel. This deliberately bypasses the merge engine; stop all VPNs first.")
-        Text("Cloudflare HTTPS · up to 240 MB payload · 4 streams per network. Measurements include connection setup and server response time.",color=p.muted)
+        Text("Cloudflare HTTPS · 4 streams per network · 2 s warm-up + 10 s measured per direction. May transfer several GB; max 4.8 GB of test payload across a full run.",color=p.muted)
         Text("Cloudflare receives your ordinary connection IPs and synthetic test data. No VPN credentials or visited sites are sent.",color=p.muted)
         if(phase!=Engine.Phase.OFF) Text("Stop merging before testing.",color=p.warn)
         Button(enabled=!running && phase==Engine.Phase.OFF,onClick={Benchmark.start(context)}) {Text("Run direct benchmark")}
@@ -35,13 +35,17 @@ internal fun BenchmarkScreen(onExport:()->Unit,modifier:Modifier=Modifier) {
             Column(Modifier.fillMaxWidth().background(p.card,RoundedCornerShape(16.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(g.name,style=MaterialTheme.typography.titleMedium)
                 for((label,r) in listOf("Download" to g.download,"Upload" to g.upload)) {
-                    Text("$label: %.1f Mbps".format(r.mbps)+(if(r.complete) "" else " · incomplete"))
-                    for(l in r.links) Text("  ${l.name}: %.1f Mbps · ${l.successful}/${l.requests} requests".format(r.rate(l)),color=p.muted)
+                    Text("$label: %.1f Mbps".format(r.mbps)+(if(r.complete) "" else " · limited / incomplete"))
+                    for(l in r.links) {
+                        Text("  ${l.name}: %.1f Mbps · errors ${l.errors} · cap ${l.capHits}".format(r.rate(l)),color=p.muted)
+                        val sorted=l.loadedMs.sorted()
+                        Text("  Loaded HTTPS: "+(if(sorted.isEmpty()) "unavailable" else "${sorted[sorted.size/2].toInt()} ms · ${sorted.size} samples"),color=p.muted)
+                    }
                 }
                 for((name,ms) in g.idleMs) Text("$name HTTPS latency: "+(ms?.let{"%.1f ms".format(it)}?:"unavailable"),color=p.muted)
             }
         }
         OutlinedButton(enabled=!running && results.isNotEmpty(),onClick=onExport){Text("Export benchmark JSON")}
-        Text("These are direct-path baselines, not proof of merge acceleration. Incomplete requests invalidate a full-capacity comparison.",color=p.muted)
+        Text("Direct-path baselines only. Upload is conservative acknowledged HTTP goodput; requests crossing window edges are excluded. HTTPS latency is not ICMP RTT. Errors and caps limit interpretation.",color=p.muted)
     }
 }
